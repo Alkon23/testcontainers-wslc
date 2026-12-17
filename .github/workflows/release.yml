@@ -109,5 +109,5 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "testcontainers-wslc $RELEASE_TAG" --generate-notes \
+            --title "$RELEASE_TAG" --generate-notes \
             --notes "Maven coordinates: \`dev.alkon.testcontainers:testcontainers-wslc:$RELEASE_VERSION\`."
