@@ -130,6 +130,33 @@ class BridgeTest {
         }
     }
 
+    @Test void archiveUploadsReuseTheCreatedContainerAndAllowCleanupBeforeStart() throws Exception {
+        FakeBackend backend = new FakeBackend();
+        try (DockerBridge bridge = new DockerBridge(backend)) {
+            send(bridge,"POST","/images/create?fromImage=redis&tag=7","");
+            for (boolean start : List.of(false,true)) {
+                var response = send(bridge,"POST","/containers/create","{\"Image\":\"redis:7\"}");
+                String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body()).get("Id").asText();
+                String path = "/v1.44/containers/" + id;
+                assertEquals(400,send(bridge,"PUT",path+"/archive?path=relative","data").statusCode());
+                assertTrue(backend.specs.isEmpty());
+                for (String dest : List.of("/","/tmp")) {
+                    assertEquals(200,send(bridge,"PUT",path+"/archive?path="+dest,"data").statusCode());
+                    assertArrayEquals("data".getBytes(UTF_8),backend.uploads.get(dest));
+                }
+                assertTrue(backend.running.isEmpty());
+                if (start) {
+                    assertEquals(204,send(bridge,"POST",path+"/start","").statusCode());
+                    assertEquals(1,backend.running.size());
+                    assertEquals(200,send(bridge,"PUT",path+"/archive?path=/tmp","more").statusCode());
+                    assertArrayEquals("more".getBytes(UTF_8),backend.uploads.get("/tmp"));
+                }
+                assertEquals(204,send(bridge,"DELETE",path,"").statusCode());
+                assertTrue(backend.specs.isEmpty());
+            }
+        }
+    }
+
     @Test void frameUsesDockerNetworkByteOrder()throws Exception {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         DockerFrames.write(out,2,new byte[]{65,66},2);

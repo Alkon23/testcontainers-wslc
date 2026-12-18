@@ -192,9 +192,26 @@ final class DockerBridge implements AutoCloseable {
                 synchronized(c) {
                     checkLive(c);
                     if (method.equals("GET") && action.equals("json")) { json(x,200,inspect(c)); return; }
+                    if (method.equals("PUT") && action.equals("archive")) {
+                        String destination = q.get("path");
+                        if (destination == null || !destination.startsWith("/") || destination.indexOf('\0') >= 0)
+                            throw invalid("absolute archive destination required");
+                        if (bool(q,"noOverwriteDirNonDir") || bool(q,"copyUIDGID"))
+                            throw unsupported("archive overwrite or ownership options");
+                        // Testcontainers uploads files between Docker create and start.
+                        if (c.nativeId == null) {
+                            if (c.attempted) throw new Fault(409,"Container startup failed");
+                            c.nativeId = backend.create(c.spec);
+                        }
+                        backend.copyArchive(c.name, destination, x.getRequestBody());
+                        empty(x,200); return;
+                    }
                     if (method.equals("POST") && action.equals("start")) {
                         if (c.attempted) throw unsupported("restart of previously started container");
-                        c.attempted=true; c.nativeId=backend.start(c.spec); empty(x,204); return;
+                        c.attempted=true;
+                        if (c.nativeId == null) c.nativeId=backend.start(c.spec);
+                        else backend.startCreated(c.name);
+                        empty(x,204); return;
                     }
                     if (method.equals("POST") && (action.equals("stop") || action.equals("kill"))) {
                         if (action.equals("kill") && q.containsKey("signal") && !Set.of("SIGKILL","KILL","9").contains(q.get("signal"))) throw unsupported("custom kill signal");
@@ -325,7 +342,7 @@ final class DockerBridge implements AutoCloseable {
     }
     private void remove(Container c)throws IOException{
         if(c.removed)return;
-        if(c.attempted && (c.nativeId==null || state(c).exists()))backend.remove(c.name);
+        if(c.nativeId == null ? c.attempted : state(c).exists())backend.remove(c.name);
         if(draining)removedDuringShutdown.add(c.id);
         c.removed=true;containers.remove(c.id);release(c.spec.ports().values());execs.entrySet().removeIf(e->e.getValue().container==c);
     }

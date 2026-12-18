@@ -1,6 +1,7 @@
 package dev.alkon.testcontainers;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,9 @@ interface RuntimeBackend extends AutoCloseable {
     boolean available();
     void pull(String image) throws IOException;
     String start(Spec spec) throws IOException;
+    String create(Spec spec) throws IOException;
+    void startCreated(String name) throws IOException;
+    void copyArchive(String name, String path, InputStream archive) throws IOException;
     State state(String nativeId) throws IOException;
     void stop(String name) throws IOException;
     void remove(String name) throws IOException;

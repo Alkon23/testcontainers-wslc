@@ -26,20 +26,28 @@ final class WslcCli implements RuntimeBackend {
     private Process spawn(List<String> args) throws IOException {
         var command = new ArrayList<String>(); command.add(executable); command.addAll(args);
         Process p = new ProcessBuilder(command).start();
-        children.add(p); p.getOutputStream().close(); return p;
+        children.add(p); return p;
     }
 
     private Result invoke(List<String> args, Duration limit) throws IOException {
+        return invoke(args, limit, InputStream.nullInputStream());
+    }
+
+    private Result invoke(List<String> args, Duration limit, InputStream input) throws IOException {
         Process p = spawn(args);
+        Future<Long> writer = io.submit(() -> {
+            try (OutputStream stdin = p.getOutputStream()) { return input.transferTo(stdin); }
+        });
         Future<byte[]> out = io.submit(() -> boundedRead(p.getInputStream()));
         Future<byte[]> err = io.submit(() -> boundedRead(p.getErrorStream()));
         try {
             if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) throw new IOException("WSLC command timed out: " + args.getFirst());
+            if (p.exitValue() == 0) writer.get(5, TimeUnit.SECONDS);
             return new Result(p.exitValue(), out.get(5, TimeUnit.SECONDS), err.get(5, TimeUnit.SECONDS));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw new IOException("WSLC command interrupted", e);
-        } catch (ExecutionException | TimeoutException e) { throw new IOException("WSLC output unavailable", e); }
-        finally { p.destroyForcibly(); children.remove(p); out.cancel(true); err.cancel(true); }
+        } catch (ExecutionException | TimeoutException e) { throw new IOException("WSLC command I/O failed", e); }
+        finally { p.destroyForcibly(); children.remove(p); writer.cancel(true); out.cancel(true); err.cancel(true); }
     }
 
     private static byte[] boundedRead(InputStream in) throws IOException {
@@ -51,7 +59,11 @@ final class WslcCli implements RuntimeBackend {
     }
 
     private Result checked(List<String> args) throws IOException {
-        Result r = invoke(args, timeout);
+        return checked(args, InputStream.nullInputStream());
+    }
+
+    private Result checked(List<String> args, InputStream input) throws IOException {
+        Result r = invoke(args, timeout, input);
         if (r.exitCode() != 0) throw new IOException("WSLC " + args.getFirst() + " failed (exit " + r.exitCode() + "); inspect CLI manually");
         return r;
     }
@@ -59,7 +71,12 @@ final class WslcCli implements RuntimeBackend {
     @Override public void pull(String image) throws IOException { checked(List.of("pull", image)); }
 
     static List<String> runArguments(Spec spec) {
-        var args = new ArrayList<>(List.of("run", "-d", "--name", spec.name()));
+        return containerArguments(spec, List.of("run", "-d"));
+    }
+
+    private static List<String> containerArguments(Spec spec, List<String> command) {
+        var args = new ArrayList<>(command);
+        args.add("--name"); args.add(spec.name());
         spec.env().forEach(e -> { args.add("-e"); args.add(e); });
         spec.labels().forEach((k,v) -> { args.add("--label"); args.add(k + "=" + v); });
         spec.ports().forEach((internal, external) -> {
@@ -73,10 +90,25 @@ final class WslcCli implements RuntimeBackend {
     }
 
     @Override public String start(Spec spec) throws IOException {
-        Result r = checked(runArguments(spec));
+        return containerId(checked(runArguments(spec)));
+    }
+
+    @Override public String create(Spec spec) throws IOException {
+        return containerId(checked(containerArguments(spec, List.of("create"))));
+    }
+
+    @Override public void startCreated(String name) throws IOException {
+        checked(List.of("start", name));
+    }
+
+    @Override public void copyArchive(String name, String path, InputStream archive) throws IOException {
+        checked(List.of("cp", "-", name + ":" + path), archive);
+    }
+
+    private static String containerId(Result r) throws IOException {
         return new String(r.stdout(), StandardCharsets.UTF_8).lines().map(String::strip)
             .filter(s -> ID.matcher(s).matches()).reduce((a,b) -> b)
-            .orElseThrow(() -> new IOException("WSLC run did not return a recognizable container ID; inspect the installed CLI version"));
+            .orElseThrow(() -> new IOException("WSLC did not return a recognizable container ID; inspect the installed CLI version"));
     }
 
     private Set<String> ids(boolean all) throws IOException {
@@ -111,6 +143,7 @@ final class WslcCli implements RuntimeBackend {
         if (timestamps) args.add("--timestamps");
         args.add(name);
         Process p = spawn(args);
+        p.getOutputStream().close();
         Future<?> a = io.submit(() -> { pump(p.getInputStream(), target, 1, stdout); return null; });
         Future<?> b = io.submit(() -> { pump(p.getErrorStream(), target, 2, stderr); return null; });
         try {

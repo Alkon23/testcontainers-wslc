@@ -84,11 +84,13 @@ the WSLC provider is inactive.
 ## Supported use cases
 
 - Pull images and run individual containers with environment variables, labels, and published loopback TCP ports.
+- Copy files into containers before or after startup. The bridge streams `PUT /containers/{id}/archive` to
+  `wslc cp -`. For pre-start uploads it uses `wslc create` and `wslc start` so the entrypoint sees the files.
 - Wait on PostgreSQL startup logs or a published port, stream logs, and run non-interactive commands such as
   `redis-cli ping`.
 - Inspect, stop, and remove containers created by the current test JVM. Shutdown cleanup does not prune shared images.
 
-The bridge does not support custom networks, volumes, bind mounts, file copying, Docker Compose, or container reuse. The
+The bridge does not support custom networks, volumes, bind mounts, copying files out of containers, Docker Compose, or container reuse. The
 local HTTP endpoint is unauthenticated and intended for trusted development machines.
 See [the endpoint list and technical limits](SUMARY.md).
 
@@ -107,7 +109,7 @@ $env:WSLC_REAL_IT = "true"
 mvn "-Dtestcontainers.wslc.mode=prefer" "-Dit.test=WslcSmokeIT" verify
 ```
 
-`WslcSmokeIT` checks Redis `PONG` and a PostgreSQL JDBC `SELECT 42`. `WSLC_REAL_IT` is only for this project's tests.
+`WslcSmokeIT` checks file upload and readback, Redis `PONG`, and a PostgreSQL JDBC `SELECT 42`. `WSLC_REAL_IT` is only for this project's tests.
 
 ## GitHub Packages
 

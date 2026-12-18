@@ -5,6 +5,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 import java.sql.DriverManager;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,8 +21,10 @@ class WslcSmokeIT {
     }
     @Test void redisStartsAndExecutes()throws Exception {
         assertWslcSelected();
-        try(GenericContainer<?> redis=new GenericContainer<>("redis:7-alpine").withExposedPorts(6379)){
+        try(GenericContainer<?> redis=new GenericContainer<>("redis:7-alpine").withExposedPorts(6379)
+                .withCopyFileToContainer(MountableFile.forClasspathResource("upload.txt"), "/tmp/upload.txt")){
             redis.start();
+            assertEquals("archive test",redis.execInContainer("cat","/tmp/upload.txt").getStdout().trim());
             assertTrue(redis.getMappedPort(6379)>0);
             assertEquals("PONG",redis.execInContainer("redis-cli","ping").getStdout().trim());
         }

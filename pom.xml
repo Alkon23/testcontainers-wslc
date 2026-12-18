@@ -4,7 +4,7 @@
 
     <groupId>dev.alkon.testcontainers</groupId>
     <artifactId>testcontainers-wslc</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 
     <name>Testcontainers WSLC experimental bridge</name>
     <description>Run Testcontainers for Java against WSL Containers on Windows.</description>

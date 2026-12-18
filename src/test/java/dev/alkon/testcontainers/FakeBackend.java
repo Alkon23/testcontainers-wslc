@@ -10,6 +10,16 @@ final class FakeBackend implements RuntimeBackend {
     final Set<String> running = ConcurrentHashMap.newKeySet();
     final List<String> pulls = Collections.synchronizedList(new ArrayList<>());
     boolean closed;
+    final Map<String,byte[]> uploads = new ConcurrentHashMap<>();
+    @Override public String create(Spec s){
+        if(specs.putIfAbsent(s.name(),s)!=null)throw new IllegalStateException("duplicate container");
+        return s.name();
+    }
+    @Override public void startCreated(String name){running.add(name);}
+    @Override public void copyArchive(String name,String path,InputStream archive)throws IOException{
+        if(!specs.containsKey(name))throw new IOException("missing container");
+        uploads.put(path,archive.readAllBytes());
+    }
     @Override public boolean available(){return true;}
     @Override public void pull(String image){pulls.add(image);}
     @Override public String start(Spec s){specs.put(s.name(),s);running.add(s.name());return s.name();}
